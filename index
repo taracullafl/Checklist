@@ -1,0 +1,246 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Internal QA Checklist</title>
+  <style>
+    body { font-family: system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif; margin: 24px; line-height: 1.4; }
+    h1 { margin: 0 0 8px; }
+    .note { padding: 12px; border: 1px solid #ccc; border-radius: 10px; margin: 12px 0 18px; }
+    .grid { display: grid; grid-template-columns: 1fr; gap: 18px; }
+    @media (min-width: 920px) { .grid { grid-template-columns: 1.15fr 0.85fr; } }
+    .panel { border: 1px solid #ccc; border-radius: 12px; padding: 14px; }
+    .section { margin: 14px 0 10px; }
+    .item { display: flex; gap: 10px; align-items: flex-start; padding: 8px 0; border-bottom: 1px solid #eee; }
+    .item:last-child { border-bottom: none; }
+    .item input { margin-top: 3px; }
+    .actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 14px; }
+    button { padding: 10px 12px; border-radius: 10px; border: 1px solid #ccc; background: #fff; cursor: pointer; }
+    .muted { color: #444; font-size: 14px; }
+    .badge { display: inline-block; padding: 2px 8px; border: 1px solid #ccc; border-radius: 999px; font-size: 12px; margin-left: 8px; }
+    ul { margin: 8px 0 0 18px; }
+  </style>
+</head>
+<body>
+  <h1>Internal QA Checklist</h1>
+
+  <div class="note">
+    <strong>Builder note:</strong> This checklist is for internal checks only. Delete the embed from Chameleon Creator before SCORM upload.
+  </div>
+
+  <div class="grid">
+    <div class="panel">
+      <div class="muted" id="summary"></div>
+      <div id="checklist"></div>
+
+      <div class="actions">
+        <button id="copyBtn" type="button">Copy missing items</button>
+        <button id="copyAllBtn" type="button">Copy full status</button>
+        <button id="resetBtn" type="button">Reset ticks</button>
+      </div>
+    </div>
+
+    <div class="panel">
+      <strong>What is missing</strong>
+      <span class="badge" id="missingCountBadge"></span>
+      <div class="muted" style="margin-top:6px;">This updates automatically as you tick items.</div>
+      <div id="missing"></div>
+    </div>
+  </div>
+
+  <script>
+    // Storage key so it remembers ticks on your device/browser
+    const STORAGE_KEY = "internal_qa_checklist_v1";
+
+    // Your checklist data (all in one file)
+    const CHECKLIST = [
+      {
+        section: "Accessibility checklist (non negotiable)",
+        items: [
+          { id: "a11y-plain-english", label: "Plain English used. Avoid jargon and unexplained terms." },
+          { id: "a11y-heading-tags", label: "Heading tags used for structure and formatting." },
+          { id: "a11y-descriptive-links", label: "Links use descriptive text. Avoid click here or raw URLs." },
+          { id: "a11y-alt-text", label: "Images include ALT text. Especially where images support navigation." },
+          { id: "a11y-text-alternatives", label: "Text alternatives provided for diagrams or images that communicate meaning." },
+          { id: "a11y-tables-appropriate", label: "Tables used where appropriate to represent structured information." },
+          { id: "a11y-contrast-check", label: "Font and background colours have sufficient contrast. Checked with a web accessibility contrast checker." },
+          { id: "a11y-unique-titles", label: "Pages have unique titles and sections are clearly labelled." },
+          { id: "a11y-transcripts-captions", label: "Videos include captions and transcripts, plus instructions on how to access them." },
+          { id: "a11y-navigation-help", label: "Navigation is explained, including where to go for help or support." }
+        ],
+      },
+      {
+        section: "Universal Design for Learning checklist (recommended)",
+        items: [
+          { id: "udl-choice-autonomy", label: "Choice and autonomy included. Branching, role based pathways, or optional deep dives." },
+          { id: "udl-relevance-authentic", label: "Content is relevant. Uses authentic scenarios, examples, and language that matches the learner context." },
+          { id: "udl-reduce-distractions", label: "Distractions reduced. Simple layout, clear navigation, clean backgrounds." },
+          { id: "udl-collaboration", label: "Collaboration supported. Reflection prompts that encourage discussion with others where appropriate." },
+          { id: "udl-feedback-throughout", label: "Feedback included throughout, not just at the end." },
+          { id: "udl-self-assessment", label: "Self assessment and reflection opportunities included." },
+          { id: "udl-customise-display", label: "Options to customise information display where possible. Playback speed, timing, pause and replay." },
+          { id: "udl-alternatives-modalities", label: "Alternatives provided for visual and auditory information. Transcripts, text descriptions, and equivalents." },
+          { id: "udl-clarify-vocab-symbols", label: "Vocabulary and symbols clarified. Glossary, key, or short explanations built in." },
+          { id: "udl-variety-of-media", label: "Information illustrated using a variety of media. Text, visuals, audio where appropriate." },
+          { id: "udl-activate-prior", label: "Prior understanding activated. Reflection questions, links to real scenarios, or quick recall prompts." },
+          { id: "udl-highlight-patterns", label: "Patterns and critical features highlighted. Links to real life decisions and previously learned skills." },
+          { id: "udl-multiple-examples", label: "Multiple examples included to practise applying knowledge to realistic scenarios." },
+          { id: "udl-goal-setting", label: "Goal setting guided where appropriate. Clear purpose, what success looks like, what to focus on." },
+          { id: "udl-anticipate-challenges", label: "Challenges anticipated. Prompts, checklists, schedules, or step by step support included." }
+        ],
+      },
+    ];
+
+    function loadState() {
+      try { return JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}"); }
+      catch { return {}; }
+    }
+
+    function saveState(state) {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    }
+
+    function getStats(state) {
+      let total = 0;
+      let done = 0;
+      CHECKLIST.forEach(group => {
+        group.items.forEach(it => {
+          total += 1;
+          if (state[it.id]) done += 1;
+        });
+      });
+      return { total, done };
+    }
+
+    function getMissing(state) {
+      const missingBySection = [];
+      CHECKLIST.forEach(group => {
+        const missingItems = group.items.filter(it => !state[it.id]);
+        missingBySection.push({ section: group.section, items: missingItems });
+      });
+      return missingBySection;
+    }
+
+    function render() {
+      const state = loadState();
+
+      // Summary
+      const { total, done } = getStats(state);
+      const pct = total ? Math.round((done / total) * 100) : 0;
+      document.getElementById("summary").textContent = `Progress: ${done} of ${total} complete (${pct}%).`;
+
+      // Checklist UI
+      const checklistEl = document.getElementById("checklist");
+      checklistEl.innerHTML = "";
+
+      CHECKLIST.forEach(group => {
+        const h2 = document.createElement("h2");
+        h2.className = "section";
+        h2.textContent = group.section;
+        checklistEl.appendChild(h2);
+
+        group.items.forEach(it => {
+          const row = document.createElement("label");
+          row.className = "item";
+
+          const cb = document.createElement("input");
+          cb.type = "checkbox";
+          cb.checked = Boolean(state[it.id]);
+          cb.addEventListener("change", () => {
+            const next = loadState();
+            next[it.id] = cb.checked;
+            saveState(next);
+            render();
+          });
+
+          const text = document.createElement("div");
+          text.textContent = it.label;
+
+          row.appendChild(cb);
+          row.appendChild(text);
+          checklistEl.appendChild(row);
+        });
+      });
+
+      // Missing panel
+      const missing = getMissing(state);
+      const missingFlat = missing.flatMap(s => s.items.map(i => ({ section: s.section, ...i })));
+      document.getElementById("missingCountBadge").textContent = `${missingFlat.length} missing`;
+
+      const missingEl = document.getElementById("missing");
+      if (missingFlat.length === 0) {
+        missingEl.innerHTML = `<div style="margin-top:10px;"><strong>All done.</strong><div class="muted">Nothing missing.</div></div>`;
+      } else {
+        missingEl.innerHTML = "";
+        missing.forEach(section => {
+          if (!section.items.length) return;
+          const card = document.createElement("div");
+          card.style.marginTop = "12px";
+
+          const title = document.createElement("div");
+          title.innerHTML = `<strong>${section.section}</strong>`;
+          card.appendChild(title);
+
+          const ul = document.createElement("ul");
+          section.items.forEach(it => {
+            const li = document.createElement("li");
+            li.textContent = it.label;
+            ul.appendChild(li);
+          });
+
+          card.appendChild(ul);
+          missingEl.appendChild(card);
+        });
+      }
+    }
+
+    async function copyText(text) {
+      try {
+        await navigator.clipboard.writeText(text);
+        alert("Copied to clipboard.");
+      } catch {
+        prompt("Copy this text:", text);
+      }
+    }
+
+    document.getElementById("resetBtn").addEventListener("click", () => {
+      localStorage.removeItem(STORAGE_KEY);
+      render();
+    });
+
+    document.getElementById("copyBtn").addEventListener("click", () => {
+      const state = loadState();
+      const missing = getMissing(state);
+
+      const lines = [];
+      missing.forEach(section => {
+        if (!section.items.length) return;
+        lines.push(section.section);
+        section.items.forEach(it => lines.push(`- ${it.label}`));
+        lines.push("");
+      });
+
+      const text = lines.length ? lines.join("\n").trim() : "All checklist items complete.";
+      copyText(text);
+    });
+
+    document.getElementById("copyAllBtn").addEventListener("click", () => {
+      const state = loadState();
+
+      const lines = [];
+      CHECKLIST.forEach(section => {
+        lines.push(section.section);
+        section.items.forEach(it => {
+          lines.push(`${state[it.id] ? "✅" : "⬜"} ${it.label}`);
+        });
+        lines.push("");
+      });
+
+      copyText(lines.join("\n").trim());
+    });
+
+    render();
+  </script>
+</body>
+</html>
