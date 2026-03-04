@@ -17,16 +17,30 @@
     .item input { margin-top: 3px; }
     .actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 14px; }
     button { padding: 10px 12px; border-radius: 10px; border: 1px solid #ccc; background: #fff; cursor: pointer; }
+    button.primary { font-weight: 600; }
     .muted { color: #444; font-size: 14px; }
     .badge { display: inline-block; padding: 2px 8px; border: 1px solid #ccc; border-radius: 999px; font-size: 12px; margin-left: 8px; }
     ul { margin: 8px 0 0 18px; }
+    textarea {
+      width: 100%;
+      min-height: 140px;
+      margin-top: 10px;
+      padding: 10px;
+      border-radius: 10px;
+      border: 1px solid #ccc;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+      font-size: 12px;
+      line-height: 1.35;
+      box-sizing: border-box;
+    }
+    .small { font-size: 12px; }
   </style>
 </head>
 <body>
   <h1>Internal QA Checklist</h1>
 
   <div class="note">
-    <strong>Builder note:</strong> This checklist is for internal checks only. Delete the embed from Chameleon Creator before SCORM upload.
+    <strong>Builder note:</strong> This checklist is for internal checks only. Remove this embed from Chameleon Creator before SCORM upload.
   </div>
 
   <div class="grid">
@@ -35,9 +49,16 @@
       <div id="checklist"></div>
 
       <div class="actions">
-        <button id="copyBtn" type="button">Copy missing items</button>
+        <button class="primary" id="copyMissingBtn" type="button">Copy missing items</button>
+        <button id="showMissingBtn" type="button">Show missing text</button>
         <button id="copyAllBtn" type="button">Copy full status</button>
+        <button id="openNewTabBtn" type="button">Open in new tab</button>
         <button id="resetBtn" type="button">Reset ticks</button>
+      </div>
+
+      <div id="missingTextWrap" style="display:none;">
+        <div class="muted small">If copy is blocked in an embedded view, click inside the box, press Ctrl A then Ctrl C (or Cmd A then Cmd C).</div>
+        <textarea id="missingText" readonly></textarea>
       </div>
     </div>
 
@@ -50,10 +71,10 @@
   </div>
 
   <script>
-    // Storage key so it remembers ticks on your device/browser
-    const STORAGE_KEY = "internal_qa_checklist_v1";
+    // Storage key so ticks persist on your device/browser
+    const STORAGE_KEY = "internal_qa_checklist_v2";
 
-    // Your checklist data (all in one file)
+    // Checklist data (all in one file)
     const CHECKLIST = [
       {
         section: "Accessibility checklist (non negotiable)",
@@ -114,12 +135,90 @@
     }
 
     function getMissing(state) {
-      const missingBySection = [];
-      CHECKLIST.forEach(group => {
-        const missingItems = group.items.filter(it => !state[it.id]);
-        missingBySection.push({ section: group.section, items: missingItems });
+      return CHECKLIST.map(group => ({
+        section: group.section,
+        items: group.items.filter(it => !state[it.id])
+      }));
+    }
+
+    function buildMissingText(state) {
+      const missing = getMissing(state);
+      const lines = [];
+      missing.forEach(section => {
+        if (!section.items.length) return;
+        lines.push(section.section);
+        section.items.forEach(it => lines.push(`- ${it.label}`));
+        lines.push("");
       });
-      return missingBySection;
+      return lines.length ? lines.join("\n").trim() : "All checklist items complete.";
+    }
+
+    function buildFullStatusText(state) {
+      const lines = [];
+      CHECKLIST.forEach(section => {
+        lines.push(section.section);
+        section.items.forEach(it => {
+          lines.push(`${state[it.id] ? "✅" : "⬜"} ${it.label}`);
+        });
+        lines.push("");
+      });
+      return lines.join("\n").trim();
+    }
+
+    async function copyText(text) {
+      // Try modern clipboard API first
+      try {
+        if (navigator.clipboard && window.isSecureContext) {
+          await navigator.clipboard.writeText(text);
+          alert("Copied to clipboard.");
+          return true;
+        }
+      } catch (e) {
+        // fall through
+      }
+
+      // Fallback: hidden textarea + execCommand
+      try {
+        const ta = document.createElement("textarea");
+        ta.value = text;
+        ta.setAttribute("readonly", "");
+        ta.style.position = "fixed";
+        ta.style.top = "0";
+        ta.style.left = "0";
+        ta.style.width = "1px";
+        ta.style.height = "1px";
+        ta.style.opacity = "0";
+
+        document.body.appendChild(ta);
+        ta.focus();
+        ta.select();
+
+        const ok = document.execCommand("copy");
+        document.body.removeChild(ta);
+
+        if (ok) {
+          alert("Copied to clipboard.");
+          return true;
+        }
+      } catch (e) {
+        // fall through
+      }
+
+      // Final fallback: show text area and let user copy manually
+      showMissingText();
+      alert("Copy is blocked in this view. Use the text box to copy manually.");
+      return false;
+    }
+
+    function showMissingText() {
+      const state = loadState();
+      const text = buildMissingText(state);
+      const wrap = document.getElementById("missingTextWrap");
+      const ta = document.getElementById("missingText");
+      ta.value = text;
+      wrap.style.display = "block";
+      ta.focus();
+      ta.select();
     }
 
     function render() {
@@ -152,6 +251,12 @@
             next[it.id] = cb.checked;
             saveState(next);
             render();
+
+            // Keep the missing text box in sync if it's visible
+            const wrap = document.getElementById("missingTextWrap");
+            if (wrap.style.display === "block") {
+              document.getElementById("missingText").value = buildMissingText(loadState());
+            }
           });
 
           const text = document.createElement("div");
@@ -165,22 +270,23 @@
 
       // Missing panel
       const missing = getMissing(state);
-      const missingFlat = missing.flatMap(s => s.items.map(i => ({ section: s.section, ...i })));
-      document.getElementById("missingCountBadge").textContent = `${missingFlat.length} missing`;
+      const missingFlatCount = missing.reduce((acc, s) => acc + s.items.length, 0);
+      document.getElementById("missingCountBadge").textContent = `${missingFlatCount} missing`;
 
       const missingEl = document.getElementById("missing");
-      if (missingFlat.length === 0) {
+      if (missingFlatCount === 0) {
         missingEl.innerHTML = `<div style="margin-top:10px;"><strong>All done.</strong><div class="muted">Nothing missing.</div></div>`;
       } else {
         missingEl.innerHTML = "";
         missing.forEach(section => {
           if (!section.items.length) return;
-          const card = document.createElement("div");
-          card.style.marginTop = "12px";
+
+          const block = document.createElement("div");
+          block.style.marginTop = "12px";
 
           const title = document.createElement("div");
           title.innerHTML = `<strong>${section.section}</strong>`;
-          card.appendChild(title);
+          block.appendChild(title);
 
           const ul = document.createElement("ul");
           section.items.forEach(it => {
@@ -189,57 +295,38 @@
             ul.appendChild(li);
           });
 
-          card.appendChild(ul);
-          missingEl.appendChild(card);
+          block.appendChild(ul);
+          missingEl.appendChild(block);
         });
       }
     }
 
-    async function copyText(text) {
-      try {
-        await navigator.clipboard.writeText(text);
-        alert("Copied to clipboard.");
-      } catch {
-        prompt("Copy this text:", text);
-      }
-    }
-
+    // Button handlers
     document.getElementById("resetBtn").addEventListener("click", () => {
       localStorage.removeItem(STORAGE_KEY);
+      document.getElementById("missingTextWrap").style.display = "none";
       render();
     });
 
-    document.getElementById("copyBtn").addEventListener("click", () => {
-      const state = loadState();
-      const missing = getMissing(state);
-
-      const lines = [];
-      missing.forEach(section => {
-        if (!section.items.length) return;
-        lines.push(section.section);
-        section.items.forEach(it => lines.push(`- ${it.label}`));
-        lines.push("");
-      });
-
-      const text = lines.length ? lines.join("\n").trim() : "All checklist items complete.";
+    document.getElementById("copyMissingBtn").addEventListener("click", () => {
+      const text = buildMissingText(loadState());
       copyText(text);
     });
 
-    document.getElementById("copyAllBtn").addEventListener("click", () => {
-      const state = loadState();
-
-      const lines = [];
-      CHECKLIST.forEach(section => {
-        lines.push(section.section);
-        section.items.forEach(it => {
-          lines.push(`${state[it.id] ? "✅" : "⬜"} ${it.label}`);
-        });
-        lines.push("");
-      });
-
-      copyText(lines.join("\n").trim());
+    document.getElementById("showMissingBtn").addEventListener("click", () => {
+      showMissingText();
     });
 
+    document.getElementById("copyAllBtn").addEventListener("click", () => {
+      const text = buildFullStatusText(loadState());
+      copyText(text);
+    });
+
+    document.getElementById("openNewTabBtn").addEventListener("click", () => {
+      window.open(window.location.href, "_blank");
+    });
+
+    // Initial render
     render();
   </script>
 </body>
